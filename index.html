@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consumer Rights RAG Lab</title>
+<style>
+:root{color-scheme:light dark}body{font-family:system-ui;max-width:760px;margin:auto;padding:20px;line-height:1.5}
+input,button{font:inherit;padding:8px}#q{width:100%;box-sizing:border-box}.box{border:1px solid #8886;border-radius:8px;padding:12px;margin:10px 0;white-space:pre-wrap}
+input[type=number]{width:80px}
+</style>
+<h1>Consumer Rights Helper</h1>
+<p>RAG Answer Quality Lab. General information, not legal advice.</p>
+<input id="q" placeholder="e.g. Where do I file a complaint for a 3 lakh purchase?">
+<p>Chunk size <input id="size" type="number" value="600" min="200" step="100">
+Top K <input id="k" type="number" value="3" min="1" max="8">
+<button id="go">Ask</button> <button id="ev">Run evaluation</button></p>
+<div id="out"></div>
+<script>
+const $=id=>document.getElementById(id);
+function box(t){const d=document.createElement('div');d.className='box';d.textContent=t;$('out').append(d);return d}
+async function ask(q){
+  const r=await fetch('/ask',{method:'POST',headers:{'X-Lab':'1'},body:new URLSearchParams({q,size:$('size').value,k:$('k').value})});
+  const j=await r.json(); if(j.error) throw new Error(j.error); return j}
+function busy(b){$('go').disabled=$('ev').disabled=b}
+$('go').onclick=async()=>{const q=$('q').value.trim();if(!q)return;busy(true);$('out').textContent='';const w=box('Thinking...');
+  try{const j=await ask(q);w.textContent=j.answer;box('Faithfulness: '+j.verdict);
+    j.sources.forEach((s,i)=>box(`[${i+1}] ${s.source} (BM25 ${s.score})\n${s.text}`))}
+  catch(e){w.textContent=e.message}busy(false)};
+$('q').onkeydown=e=>{if(e.key==='Enter'&&!$('go').disabled)$('go').click()};
+const tests=[
+ ['Which commission hears a complaint where I paid 30 lakh?','filing.md'],
+ ['What is the time limit to file a consumer complaint?','filing.md'],
+ ['How many days do I have to appeal a District Commission order?','appeals.md'],
+ ['What is the National Consumer Helpline number?','filing.md'],
+ ['How fast must an e-commerce site acknowledge my complaint?','ecommerce.md'],
+ ['What is an unfair trade practice?','rights.md'],
+ ['How do I renew my passport?',null]];
+$('ev').onclick=async()=>{busy(true);$('out').textContent='';const sum=box('Running...');let hit=0,pass=0,done=0;
+  for(const [q,src] of tests){try{const j=await ask(q);
+      const h=src?j.sources.some(s=>s.source===src):j.answer.includes('could not find');
+      const p=j.verdict.startsWith('PASS')||(!src&&h);hit+=h;pass+=p;done++;
+      box(`Q: ${q}\nA: ${j.answer}\n${src?'Retrieval':'Refusal'}: ${h?'OK':'MISS'} | ${j.verdict}`)}
+    catch(e){box(`Q: ${q}\n${e.message}`)}
+    sum.textContent=`Retrieval/refusal ${hit}/${done} | Faithful ${pass}/${done} | ${done} of ${tests.length} completed`}
+  busy(false)};
+</script>
